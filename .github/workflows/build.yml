@@ -1,4 +1,4 @@
-name: Build DY778
+name: Build DY1201
 
 on:
   workflow_dispatch:
@@ -30,14 +30,14 @@ jobs:
       - name: Prepare Theos and iOS SDK
         run: |
           set -euo pipefail
-          export THEOS="$RUNNER_TEMP/dy778-theos"
+          export THEOS="$RUNNER_TEMP/dy1201-theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           git init "$THEOS"
           git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
           git -C "$THEOS" fetch --depth=1 origin "$THEOS_REVISION"
           git -C "$THEOS" checkout --detach FETCH_HEAD
           git -C "$THEOS" submodule update --init --recursive --depth=1
-          sdk_dir="$RUNNER_TEMP/dy778-sdks"
+          sdk_dir="$RUNNER_TEMP/dy1201-sdks"
           git clone --filter=blob:none --no-checkout https://github.com/theos/sdks.git "$sdk_dir"
           git -C "$sdk_dir" sparse-checkout set iPhoneOS16.5.sdk
           git -C "$sdk_dir" checkout "$SDK_REVISION"
@@ -48,32 +48,32 @@ jobs:
         run: |
           set -euo pipefail
           build_time=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')
-          build_dir="$RUNNER_TEMP/dy778-build"
+          build_dir="$RUNNER_TEMP/dy1201-build"
           mkdir -p "$build_dir"
-          cp Makefile control DY778.plist "$build_dir/"
+          cp Makefile control DY1201.plist "$build_dir/"
           cp -R Sources "$build_dir/Sources"
-          make -C "$build_dir" package FINALPACKAGE=1 DY778_BUILD_TIME="$build_time" -j"$(sysctl -n hw.ncpu)"
+          make -C "$build_dir" package FINALPACKAGE=1 DY1201_BUILD_TIME="$build_time" -j"$(sysctl -n hw.ncpu)"
           shopt -s nullglob
           deb_files=("$build_dir"/packages/*.deb)
           test "${#deb_files[@]}" -eq 1
           version=$(awk -F': ' '$1 == "Version" { print $2; exit }' control)
           test "$version" = "1.0-3"
           mkdir -p dist
-          cp "${deb_files[0]}" "dist/DY778-${version}-rootless.deb"
-          extract_dir="$RUNNER_TEMP/dy778-package"
+          cp "${deb_files[0]}" "dist/DY1201-${version}-rootless.deb"
+          extract_dir="$RUNNER_TEMP/dy1201-package"
           mkdir -p "$extract_dir"
           archive=$(ar -t "${deb_files[0]}" | awk '/^data[.]tar/ { print; exit }')
           test -n "$archive"
           ar -p "${deb_files[0]}" "$archive" | tar -xf - -C "$extract_dir"
-          dylib="$extract_dir/var/jb/Library/MobileSubstrate/DynamicLibraries/DY778.dylib"
+          dylib="$extract_dir/var/jb/Library/MobileSubstrate/DynamicLibraries/DY1201.dylib"
           test -f "$dylib"
           test "$(lipo -archs "$dylib")" = "arm64"
-          cp "$dylib" dist/DY778.dylib
+          cp "$dylib" dist/DY1201.dylib
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DY778-rootless
+          name: DY1201-rootless
           path: |
             dist/*.deb
-            dist/DY778.dylib
+            dist/DY1201.dylib
           if-no-files-found: error
