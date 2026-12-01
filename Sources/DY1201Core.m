@@ -122,16 +122,21 @@ NSDictionary *DY1201HookReport(void) {
     @synchronized (DY1201HookResults()) { return [DY1201HookResults() copy]; }
 }
 UIWindow *DY1201ActiveWindow(void) {
-    UIWindow *candidate = nil;
+    // 与原版 tweak 共存时，直播间可能使用非 Normal 级别的窗口，先按标准
+    // 规则查找；找不到再放宽 windowLevel 与 rootViewController 限制兜底。
+    UIWindow *candidate = nil, *relaxed = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState != UISceneActivationStateForegroundActive) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (window.hidden || window.alpha < .01 || window.windowLevel != UIWindowLevelNormal || !window.rootViewController) continue;
-            if (window.isKeyWindow) return window;
-            candidate = window;
+            if (window.hidden || window.alpha < .01) continue;
+            if (window.windowLevel == UIWindowLevelNormal && window.rootViewController) {
+                if (window.isKeyWindow) return window;
+                candidate = candidate ?: window;
+            }
+            if (window.isKeyWindow) relaxed = window;
         }
     }
-    return candidate;
+    return candidate ?: relaxed;
 }
 static UIViewController *DY1201FrontController(UIViewController *controller) {
     for (NSUInteger depth = 0; controller && depth < 20; depth++) {

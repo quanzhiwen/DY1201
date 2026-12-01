@@ -530,16 +530,43 @@ static BOOL DY1201LikeIsAudienceController(UIViewController *controller) {
         if ([className containsString:name]) return YES;
     return NO;
 }
+
+// 与原版 tweak 共存时生命周期钩子可能被对方覆盖而收不到回调，因此
+// 这里做三层递归查找：parentViewController 链、子控制器树、视图响应链，
+// 任一路径命中即认为处于直播间。
+static UIViewController *DY1201LikeFindAudience(UIViewController *controller, NSUInteger depth) {
+    if (!controller || depth > 8) return nil;
+    if (DY1201LikeIsAudienceController(controller)) return controller;
+    for (UIViewController *child in controller.childViewControllers)
+        if (DY1201LikeFindAudience(child, depth + 1)) return DY1201LikeFindAudience(child, depth + 1);
+    for (UIView *sub in controller.view.subviews) {
+        UIResponder *next = sub.nextResponder;
+        while (next) {
+            if ([next isKindOfClass:UIViewController.class] &&
+                DY1201LikeIsAudienceController((UIViewController *)next)) return (UIViewController *)next;
+            next = next.nextResponder;
+        }
+    }
+    return nil;
+}
+
 static void DY1201LikeFallbackDetect(void) {
-    UIViewController *top = DY1201TopController();
-    if (!top) return;
+    UIWindow *window = DY1201ActiveWindow();
+    UIViewController *root = window.rootViewController;
+    if (!root) return;
     UIViewController *candidate = nil;
-    for (UIViewController *c = top; c; c = c.parentViewController)
+    for (UIViewController *c = root; c; c = c.parentViewController)
         if (DY1201LikeIsAudienceController(c)) { candidate = c; break; }
+    if (!candidate) candidate = DY1201LikeFindAudience(root, 0);
     if (candidate && DY1201LikeCurrentHost != candidate) {
         DY1201LikeCurrentHost = candidate;
         DY1201LikeFloatingUpdate();
     } else if (candidate) {
+        DY1201LikeFloatingUpdate();
+    } else if (DY1201LikeCurrentHost && !DY1201LikeCurrentHost.view.window) {
+        // 钩子失效时兜底清理：已记录的直播间控制器不在窗口中，视为已离开。
+        DY1201LikeCurrentHost = nil;
+        DY1201LikeLastContext = nil;
         DY1201LikeFloatingUpdate();
     }
 }
