@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          # 保留 GITHUB_TOKEN 凭证，供 Bump version 步骤执行 git push
+          persist-credentials: true
 
       - name: Install build tools
         run: |
