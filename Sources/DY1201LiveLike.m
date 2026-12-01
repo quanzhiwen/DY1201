@@ -223,7 +223,7 @@ static IMP DY1201LikeOriginalAudienceDisappear, DY1201LikeOriginalAudienceResign
 static BOOL DY1201LikeReady;
 
 // 连续点击达到该次数才触发开始/停止；仅统计原生手势，插件自动点赞不计数。
-#define DY1201LikeTapThreshold 5
+#define DY1201LikeTapThreshold 3
 #define DY1201LikeTapWindow 3.0
 static double DY1201LikeTapWindowStart;
 static unsigned DY1201LikeTapCount;
