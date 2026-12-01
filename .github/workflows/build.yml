@@ -53,7 +53,9 @@ jobs:
           rev="${version##*-}"
           rev=$((rev + 1))
           new_version="${base}-${rev}"
-          sed -i "s/^Version: .*/Version: ${new_version}/" control
+          # macOS BSD sed 的 -i 需要备份后缀参数，为可移植性改用 awk 原地重写
+          awk -v v="$new_version" '!/^Version: / && printed { print; next } /^Version: / { print "Version: " v; printed=1; next } { print }' control > control.tmp
+          mv control.tmp control
           echo "VERSION=${new_version}" >> "$GITHUB_ENV"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
