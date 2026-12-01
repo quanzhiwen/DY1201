@@ -501,18 +501,41 @@ static CGFloat DY1201LikeFloatingSize = 56;
 - (void)sendActionToTarget {
     DY1201LikeCoordinator *coordinator = DY1201LikeCoordinator.shared;
     if (coordinator.run) { [coordinator stop:@"已停止自动点赞"]; return; }
+    if (!DY1201Bool(@"liveLike.enabled")) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"提示"
+                                    message:@"请先在 DY1201 设置中开启「自动点赞」开关"
+                                    preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [DY1201TopController() presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     [coordinator startWithContext:DY1201LikeLastContext];
 }
 @end
 static DY1201LikeFloatingButton *DY1201LikeFloatingShared;
 // 兜底检测：钩子可能因版本差异安装失败，无法通过生命周期回调得知
 // 当前直播间控制器。这里定期检查顶层控制器是否是直播间，并回填 host。
+// 类名匹配放宽：同时尝试多个可能的直播间控制器类名，并支持前缀匹配，
+// 避免抖音版本更新导致类名变化后检测失效。
+static BOOL DY1201LikeIsAudienceController(UIViewController *controller) {
+    static NSArray<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        names = @[@"IESLiveAudienceViewController", @"LiveAudienceViewController",
+                  @"LiveViewController", @"LivePlayViewController"];
+    });
+    NSString *className = NSStringFromClass(controller.class);
+    if (!className.length) return NO;
+    for (NSString *name in names)
+        if ([className containsString:name]) return YES;
+    return NO;
+}
 static void DY1201LikeFallbackDetect(void) {
     UIViewController *top = DY1201TopController();
     if (!top) return;
     UIViewController *candidate = nil;
     for (UIViewController *c = top; c; c = c.parentViewController)
-        if ([c isKindOfClass:NSClassFromString(@"IESLiveAudienceViewController")]) { candidate = c; break; }
+        if (DY1201LikeIsAudienceController(c)) { candidate = c; break; }
     if (candidate && DY1201LikeCurrentHost != candidate) {
         DY1201LikeCurrentHost = candidate;
         DY1201LikeFloatingUpdate();
@@ -524,9 +547,8 @@ static void DY1201LikeFallbackDetect(void) {
 static void DY1201LikeFloatingUpdate(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DY1201LikeFloatingUpdate(); }); return; }
     UIViewController *host = DY1201LikeCurrentHost;
-    // 满足显示条件：开关开启且处于直播页面即可显示
-    BOOL enabled = DY1201Bool(@"liveLike.enabled");
-    BOOL shouldShow = enabled && host;
+    // 满足显示条件：处于直播页面即可显示；未开启开关时点击会提示
+    BOOL shouldShow = host != nil;
     UIWindow *window = DY1201ActiveWindow();
     if (!window) { shouldShow = NO; }
     if (!shouldShow) {
