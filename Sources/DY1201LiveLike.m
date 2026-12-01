@@ -7,6 +7,7 @@
 // 回调不算一次提交，且直播间总数还包含其他观众。
 static NSString *const DY1201LikeChannel = @"liveLike";
 static void DY1201LikeFloatingUpdate(void);
+static void DY1201LikeFallbackDetect(void);
 static char DY1201LikeReceiptKey;
 static SEL DY1201LikeCountSelector(void) { return NSSelectorFromString(@"diggClicked:touchPoint:gapTime:isCountDigg:"); }
 static const char *DY1201LikeType(const char *type) {
