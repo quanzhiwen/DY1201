@@ -230,7 +230,7 @@ static NSDictionary *DY1201Section(NSString *title, NSString *footer, NSArray *r
     alert.overrideUserInterfaceStyle = DY1201InterfaceStyle(); alert.view.tintColor = DY1201Accent(); self.numberAlert = alert;
     __weak typeof(self) weakSelf = self;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.text = [NSString stringWithFormat:@"%.0f", DY1201LiveLikeTarget(DY1201Number(key))];
+        field.text = [NSString stringWithFormat:@"%u", DY1201LiveLikeTarget(DY1201Number(key))];
         field.keyboardType = UIKeyboardTypeNumberPad; field.clearButtonMode = UITextFieldViewModeWhileEditing;
         field.accessibilityLabel = row[@"title"];
         [field addTarget:weakSelf action:@selector(numberChanged:) forControlEvents:UIControlEventEditingChanged];

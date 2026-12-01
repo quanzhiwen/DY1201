@@ -7,6 +7,7 @@ FOUNDATION_EXPORT NSString *const DY1201BuildTime;
 FOUNDATION_EXPORT NSNotificationName const DY1201PreferencesChangedNotification;
 FOUNDATION_EXPORT void DY1201RegisterDefaults(void);
 FOUNDATION_EXPORT void DY1201ResetSettings(void);
+FOUNDATION_EXPORT NSUserDefaults *DY1201CreatePreferences(void);
 FOUNDATION_EXPORT NSUserDefaults *DY1201Preferences(void);
 FOUNDATION_EXPORT BOOL DY1201Bool(NSString *key);
 FOUNDATION_EXPORT double DY1201Number(NSString *key);

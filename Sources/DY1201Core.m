@@ -11,6 +11,10 @@ NSString *const DY1201Version = @"1.0-3";
 NSString *const DY1201BuildTime = @DY1201_BUILD_TIME;
 NSNotificationName const DY1201PreferencesChangedNotification = @"DY1201PreferencesChanged";
 
+NSUserDefaults *DY1201CreatePreferences(void) {
+    return [[NSUserDefaults alloc] initWithSuiteName:@"com.dy1201.preferences"];
+}
+
 NSUserDefaults *DY1201Preferences(void) {
     static NSUserDefaults *preferences;
     static dispatch_once_t once;
