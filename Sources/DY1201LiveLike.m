@@ -550,14 +550,26 @@ static UIViewController *DY1201LikeFindAudience(UIViewController *controller, NS
     return nil;
 }
 
+static UIViewController *DY1201LikeScanAllWindows(void) {
+    // 遍历所有前台场景的所有窗口（不依赖 DY1201ActiveWindow 的严格筛选），
+    // 共存场景下直播间可能位于非 Normal 级别或无 rootViewController 判定的窗口。
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            if (w.hidden) continue;
+            UIViewController *root = w.rootViewController;
+            if (!root) continue;
+            for (UIViewController *c = root; c; c = c.parentViewController)
+                if (DY1201LikeIsAudienceController(c)) return c;
+            UIViewController *found = DY1201LikeFindAudience(root, 0);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
 static void DY1201LikeFallbackDetect(void) {
-    UIWindow *window = DY1201ActiveWindow();
-    UIViewController *root = window.rootViewController;
-    if (!root) return;
-    UIViewController *candidate = nil;
-    for (UIViewController *c = root; c; c = c.parentViewController)
-        if (DY1201LikeIsAudienceController(c)) { candidate = c; break; }
-    if (!candidate) candidate = DY1201LikeFindAudience(root, 0);
+    UIViewController *candidate = DY1201LikeScanAllWindows();
     if (candidate && DY1201LikeCurrentHost != candidate) {
         DY1201LikeCurrentHost = candidate;
         DY1201LikeFloatingUpdate();
@@ -577,6 +589,8 @@ static void DY1201LikeFloatingUpdate(void) {
     // 满足显示条件：处于直播页面即可显示；未开启开关时点击会提示
     BOOL shouldShow = host != nil;
     UIWindow *window = DY1201ActiveWindow();
+    // 活动窗口定位失败时回退到直播控制器所在的窗口，保证按钮总能找到容器。
+    if (!window) window = host.view.window;
     if (!window) { shouldShow = NO; }
     if (!shouldShow) {
         [DY1201LikeFloatingShared removeFromSuperview];
