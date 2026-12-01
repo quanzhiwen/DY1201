@@ -1,6 +1,6 @@
 Package: com.dy1201.douyin
 Name: DY1201
-Version: 1.0-5
+Version: 1.0-6
 Architecture: iphoneos-arm64
 Description: DY1201 · 消息留存、特别关注、直播信息、星牌查询、操作确认与播放增强。适配抖音 39.9.0。
 Maintainer: DY1201
