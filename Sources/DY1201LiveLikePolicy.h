@@ -18,7 +18,7 @@ static inline double DY1201LiveLikeInterval(double value) {
 }
 static inline double DY1201LiveLikePause(double value) {
     if (!isfinite(value) || value <= 0) return 1.5;
-    return round(fmin(3.0, fmax(1.0, value)) * 10.0) / 10.0;
+    return round(fmin(3.0, fmax(.5, value)) * 10.0) / 10.0;
 }
 
 static inline double DY1201LiveLikeNativeGap(double interval) {
