@@ -158,7 +158,7 @@ static BOOL DY1201LikeReady;
     }
     UIViewController *host = DY1201LikeCurrentHost;
     if (!context || !context.accepted || !context.store || !context.fragment || !host) {
-        DY1201ShowToast(DY1201LikeChannel, @"请先手动点赞一次\n再通过悬浮按钮开始", NO, NO); return;
+        DY1201ShowToast(DY1201LikeChannel, @"本次未能开始自动点赞\n请先手动点赞一次后重试", NO, NO); return;
     }
     NSString *room = DY1201LikeContextRoom(context.fragment, context.store, host);
     NSString *account = DY1201CurrentAccountID() ?: @"";
@@ -183,6 +183,7 @@ static BOOL DY1201LikeReady;
     self.timer = [NSTimer timerWithTimeInterval:.1 repeats:YES block:^(__unused NSTimer *timer) { [weakSelf tick]; }];
     [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
     [self showProgress];
+    DY1201LikeFloatingUpdate();
 }
 - (void)showProgress {
     DY1201LikeRun *run = self.run; if (!run) return;
@@ -498,6 +499,14 @@ static CGFloat DY1201LikeFloatingSize = 56;
     CGFloat y = MIN(MAX(self.frame.origin.y, margin + 60), superView.bounds.size.height - size - margin);
     [UIView animateWithDuration:.2 animations:^{ self.frame = CGRectMake(x, y, size, size); }];
 }
+- (void)refreshState {
+    // 运行中显示“停止”，空闲时显示“开始”。
+    BOOL running = DY1201LikeCoordinator.shared.run != nil;
+    self.backgroundColor = running ? [UIColor colorWithRed:.85 green:.25 blue:.25 alpha:.85]
+                                   : [UIColor colorWithWhite:0 alpha:.55];
+    for (UIView *sub in self.subviews)
+        if ([sub isKindOfClass:UILabel.class]) ((UILabel *)sub).text = running ? @"⏹" : @"👍";
+}
 - (void)sendActionToTarget {
     DY1201LikeCoordinator *coordinator = DY1201LikeCoordinator.shared;
     if (coordinator.run) { [coordinator stop:@"已停止自动点赞"]; return; }
@@ -510,6 +519,7 @@ static CGFloat DY1201LikeFloatingSize = 56;
         return;
     }
     [coordinator startWithContext:DY1201LikeLastContext];
+    DY1201LikeFloatingUpdate();
 }
 @end
 static DY1201LikeFloatingButton *DY1201LikeFloatingShared;
@@ -586,8 +596,9 @@ static void DY1201LikeFallbackDetect(void) {
 static void DY1201LikeFloatingUpdate(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DY1201LikeFloatingUpdate(); }); return; }
     UIViewController *host = DY1201LikeCurrentHost;
-    // 满足显示条件：处于直播页面即可显示；未开启开关时点击会提示
-    BOOL shouldShow = host != nil;
+    // 显示规则与直播时长一致：开启「自动点赞」且处于直播间即显示；
+    // 未开启开关时不显示，避免误触。
+    BOOL shouldShow = host != nil && DY1201Bool(@"liveLike.enabled");
     UIWindow *window = DY1201ActiveWindow();
     // 活动窗口定位失败时回退到直播控制器所在的窗口，保证按钮总能找到容器。
     if (!window) window = host.view.window;
@@ -611,4 +622,6 @@ static void DY1201LikeFloatingUpdate(void) {
     }
     // 保证按钮在最上层，避免被直播间后来添加的子视图遮挡。
     [container bringSubviewToFront:DY1201LikeFloatingShared];
+    // 每次刷新同步按钮的开始/停止状态。
+    [DY1201LikeFloatingShared refreshState];
 }
