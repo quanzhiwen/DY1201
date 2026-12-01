@@ -108,6 +108,10 @@ static BOOL DY1201LikeVisible(UIView *view) {
 @end
 // 仅在主线程使用，对应同步的原生调用栈。
 static DY1201LikeCapture *DY1201LikeCurrentCapture;
+// 前置声明：点赞上下文、悬浮按钮宿主与钩子就绪标记（定义见下方悬浮按钮实现区）。
+static DY1201LikeCapture *DY1201LikeLastContext;
+static UIViewController *DY1201LikeCurrentHost;
+static BOOL DY1201LikeReady;
 
 @interface DY1201LikeReceipt : NSObject
 @property(nonatomic) unsigned credit;
@@ -169,7 +173,7 @@ static DY1201LikeCapture *DY1201LikeCurrentCapture;
     run->progress.target = DY1201LiveLikeTarget(DY1201Number(@"liveLike.target"));
     run->progress.interval = DY1201LiveLikeInterval(DY1201Number(@"liveLike.interval"));
     run->progress.pause = DY1201LiveLikePause(DY1201Number(@"liveLike.pause"));
-    run->progress.nextAction = CACurrentMediaTime() + DY1201LiveLikeInitialDelay(run->progress.interval, capture.nativeGap);
+    run->progress.nextAction = CACurrentMediaTime() + DY1201LiveLikeInitialDelay(run->progress.interval, context.nativeGap);
     if (![self valid:run]) {
         DY1201ShowToast(DY1201LikeChannel, @"请在直播画面连续点击开始\n如有弹出面板，请先收起", NO, NO); return;
     }
@@ -225,12 +229,10 @@ static IMP DY1201LikeOriginalCount[2], DY1201LikeOriginalClick[2], DY1201LikeOri
 static IMP DY1201LikeOriginalUnmount[2], DY1201LikeOriginalDisappear[2];
 static IMP DY1201LikeOriginalSetRoom[2];
 static IMP DY1201LikeOriginalAudienceDisappear, DY1201LikeOriginalAudienceResign, DY1201LikeOriginalAudienceLeave;
-static BOOL DY1201LikeReady;
 
 // 悬浮按钮方案：不再依赖连点计数，改为记录最近一次手动点赞的上下文，
 // 由悬浮按钮触发开始/停止；仅统计原生手势，插件自动点赞不记录。
-static DY1201LikeCapture *DY1201LikeLastContext;
-static UIViewController *DY1201LikeCurrentHost;
+// （DY1201LikeLastContext / DY1201LikeCurrentHost / DY1201LikeReady 已在文件前部前置声明）
 
 static void DY1201LikeGesture(id service, SEL cmd, id argument) {
     if (!NSThread.isMainThread || DY1201LikeCurrentCapture ||
@@ -434,8 +436,8 @@ static CGFloat DY1201LikeFloatingSize = 56;
         icon.userInteractionEnabled = NO;
         [self addSubview:icon];
         [NSLayoutConstraint activateConstraints:@[
-            [icon.centerXAnchor.constraintEqualToAnchor:self.centerXAnchor],
-            [icon.centerYAnchor.constraintEqualToAnchor:self.centerYAnchor]]];
+            [icon.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [icon.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]]];
         self.accessibilityLabel = @"直播自动点赞悬浮按钮";
     }
     return self;
@@ -472,7 +474,6 @@ static void DY1201LikeFloatingUpdate(void) {
     UIViewController *host = DY1201LikeCurrentHost;
     // 满足显示条件：开关开启且处于直播页面即可显示
     BOOL enabled = DY1201Bool(@"liveLike.enabled");
-    BOOL running = DY1201LikeCoordinator.shared.run != nil;
     BOOL shouldShow = enabled && host;
     UIWindow *window = DY1201ActiveWindow();
     if (!window) { shouldShow = NO; }
