@@ -131,7 +131,7 @@ static NSDictionary *DY1201Section(NSString *title, NSString *footer, NSArray *r
         self.title = @"DY1201";
         self.sections = @[
             DY1201Section(@"直播", @"", @[
-                DY1201Row(@"直播自动点赞", @"双击开始、目标次数与点赞进度", @"nav", @"liveLike", @"hand.thumbsup.fill")]),
+                DY1201Row(@"直播自动点赞", @"连点开始、目标次数与点赞进度", @"nav", @"liveLike", @"hand.thumbsup.fill")]),
             DY1201Section(@"设置", [NSString stringWithFormat:@"DY1201 %@ · 设置即时生效", DY1201Version], @[
                 DY1201Row(@"外观", @"主题与点缀色", @"nav", @"appearance", @"paintpalette.fill"),
                 DY1201Row(@"关于 DY1201", @"版本信息、开源项目与频道", @"nav", @"about", @"info.circle")])
@@ -139,7 +139,7 @@ static NSDictionary *DY1201Section(NSString *title, NSString *footer, NSArray *r
     } else if ([self.page isEqualToString:@"liveLike"]) {
         self.title = @"直播自动点赞";
         self.sections = @[
-            DY1201Section(@"双击开始本轮", @"开启后，在正在观看的直播画面双击，按设定次数逐次点赞，提交完成后停止。再次双击、离开直播、切到后台或关闭开关会结束本轮，返回后需重新双击。", @[
+            DY1201Section(@"连击开始本轮", @"开启后，在正在观看的直播画面连续点击（约 0.8 秒内连点 5 次）开始一轮，再次连点 5 次可随时停止。手动点击计次，插件自动点赞不计入。离开直播、切到后台或关闭开关也会结束本轮，返回后需重新连点。", @[
                 DY1201Row(@"启用自动点赞", @"保留原有双击操作，每次手动开始", @"switch", @"liveLike.enabled", @"hand.thumbsup"),
                 DY1201Row(@"每轮点赞次数", @"1–9999 次，默认 100 次", @"number", @"liveLike.target", @"number")]),
             DY1201Section(@"点赞节奏", @"点赞间隔支持 0.1–2 秒，默认 1 秒。每完成 20 次自动点赞，将下一次间隔调整为设定的休息时间（0.5–3 秒，默认 1.5 秒），且不短于点赞间隔；等待提交反馈时可能更久。修改本页设置会结束正在进行的任务。", @[

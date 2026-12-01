@@ -166,7 +166,7 @@ static DY1201LikeCapture *DY1201LikeCurrentCapture;
     run->progress.pause = DY1201LiveLikePause(DY1201Number(@"liveLike.pause"));
     run->progress.nextAction = CACurrentMediaTime() + DY1201LiveLikeInitialDelay(run->progress.interval, capture.nativeGap);
     if (![self valid:run]) {
-        DY1201ShowToast(DY1201LikeChannel, @"请在直播画面双击开始\n如有弹出面板，请先收起", NO, NO); return;
+        DY1201ShowToast(DY1201LikeChannel, @"请在直播画面连续点击开始\n如有弹出面板，请先收起", NO, NO); return;
     }
     self.run = run;
     __weak typeof(self) weakSelf = self;
@@ -222,6 +222,12 @@ static IMP DY1201LikeOriginalSetRoom[2];
 static IMP DY1201LikeOriginalAudienceDisappear, DY1201LikeOriginalAudienceResign, DY1201LikeOriginalAudienceLeave;
 static BOOL DY1201LikeReady;
 
+// 连续点击达到该次数才触发开始/停止；仅统计原生手势，插件自动点赞不计数。
+#define DY1201LikeTapThreshold 5
+#define DY1201LikeTapWindow 0.8
+static double DY1201LikeTapWindowStart;
+static unsigned DY1201LikeTapCount;
+
 static void DY1201LikeGesture(id service, SEL cmd, id argument) {
     if (!NSThread.isMainThread || !DY1201Bool(@"liveLike.enabled") || DY1201LikeCurrentCapture ||
         ![argument isKindOfClass:UITapGestureRecognizer.class]) {
@@ -235,8 +241,22 @@ static void DY1201LikeGesture(id service, SEL cmd, id argument) {
         ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument);
         DY1201ShowToast(DY1201LikeChannel, @"当前版本暂不支持直播自动点赞", NO, NO); return;
     }
+    double now = CACurrentMediaTime();
+    if (now - DY1201LikeTapWindowStart > DY1201LikeTapWindow) { DY1201LikeTapCount = 0; DY1201LikeTapWindowStart = now; }
+    DY1201LikeTapCount++;
     DY1201LikeCoordinator *coordinator = DY1201LikeCoordinator.shared;
-    BOOL stopping = coordinator.run != nil;
+    BOOL running = coordinator.run != nil;
+    if (DY1201LikeTapCount < DY1201LikeTapThreshold) {
+        DY1201LikeCapture *capture = [DY1201LikeCapture new], *previous = DY1201LikeCurrentCapture;
+        DY1201LikeCurrentCapture = capture;
+        @try { ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); }
+        @finally { DY1201LikeCurrentCapture = previous; }
+        DY1201ShowToast(DY1201LikeChannel, [NSString stringWithFormat:@"再连点 %u 次%@自动点赞",
+            DY1201LikeTapThreshold - DY1201LikeTapCount, running ? @"停止" : @"开始"], NO, NO);
+        return;
+    }
+    DY1201LikeTapCount = 0; DY1201LikeTapWindowStart = 0;
+    BOOL stopping = running;
     if (stopping) [coordinator stop:@"已停止自动点赞"];
     DY1201LikeCapture *capture = [DY1201LikeCapture new], *previous = DY1201LikeCurrentCapture;
     DY1201LikeCurrentCapture = capture;
