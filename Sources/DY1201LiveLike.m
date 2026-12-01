@@ -229,6 +229,7 @@ static IMP DY1201LikeOriginalCount[2], DY1201LikeOriginalClick[2], DY1201LikeOri
 static IMP DY1201LikeOriginalUnmount[2], DY1201LikeOriginalDisappear[2];
 static IMP DY1201LikeOriginalSetRoom[2];
 static IMP DY1201LikeOriginalAudienceDisappear, DY1201LikeOriginalAudienceResign, DY1201LikeOriginalAudienceLeave;
+static IMP DY1201LikeOriginalAudienceAppear, DY1201LikeOriginalAudienceEnter, DY1201LikeOriginalAudienceLayout;
 
 // 悬浮按钮方案：不再依赖连点计数，改为记录最近一次手动点赞的上下文，
 // 由悬浮按钮触发开始/停止；仅统计原生手势，插件自动点赞不记录。
@@ -368,6 +369,24 @@ static void DY1201LikeAudienceLeave(id host, SEL cmd) {
     DY1201LikeAudienceLeaving(host);
     ((void (*)(id, SEL))DY1201LikeOriginalAudienceLeave)(host, cmd);
 }
+// 参考原版 LiveClock：钩取直播控制器生命周期，进入直播间即显示悬浮按钮。
+static void DY1201LikeAudienceAppear(id host, SEL cmd, BOOL animated) {
+    ((void (*)(id, SEL, BOOL))DY1201LikeOriginalAudienceAppear)(host, cmd, animated);
+    if (!NSThread.isMainThread) return;
+    if (DY1201LikeCurrentHost != host) { DY1201LikeCurrentHost = host; DY1201LikeFloatingUpdate(); }
+    else DY1201LikeFloatingUpdate();
+}
+static void DY1201LikeAudienceEnter(id host, SEL cmd, id room) {
+    ((void (*)(id, SEL, id))DY1201LikeOriginalAudienceEnter)(host, cmd, room);
+    if (!NSThread.isMainThread) return;
+    if (DY1201LikeCurrentHost != host) { DY1201LikeCurrentHost = host; DY1201LikeFloatingUpdate(); }
+    else DY1201LikeFloatingUpdate();
+}
+static void DY1201LikeAudienceLayout(id host, SEL cmd) {
+    ((void (*)(id, SEL))DY1201LikeOriginalAudienceLayout)(host, cmd);
+    if (!NSThread.isMainThread) return;
+    DY1201LikeFloatingUpdate();
+}
 static void DY1201LikeInstall(NSString *name, NSString *selector, const char *result, NSArray *arguments, IMP replacement, IMP *original) {
     if (*original) return;
     Class cls = NSClassFromString(name); SEL sel = NSSelectorFromString(selector);
@@ -395,6 +414,9 @@ void DY1201InstallLiveLikeHooks(void) {
     DY1201LikeInstall(@"IESLiveAudienceViewController", @"viewWillDisappear:", "v", @[@"B"], (IMP)DY1201LikeAudienceDisappear, &DY1201LikeOriginalAudienceDisappear);
     DY1201LikeInstall(@"IESLiveAudienceViewController", @"roomWillResignActive:", "v", @[@"@"], (IMP)DY1201LikeAudienceResign, &DY1201LikeOriginalAudienceResign);
     DY1201LikeInstall(@"IESLiveAudienceViewController", @"onStartLeaveRoomAnimation", "v", @[], (IMP)DY1201LikeAudienceLeave, &DY1201LikeOriginalAudienceLeave);
+    DY1201LikeInstall(@"IESLiveAudienceViewController", @"viewDidAppear:", "v", @[@"B"], (IMP)DY1201LikeAudienceAppear, &DY1201LikeOriginalAudienceAppear);
+    DY1201LikeInstall(@"IESLiveAudienceViewController", @"didEnterRoom:", "v", @[@"@"], (IMP)DY1201LikeAudienceEnter, &DY1201LikeOriginalAudienceEnter);
+    DY1201LikeInstall(@"IESLiveAudienceViewController", @"viewDidLayoutSubviews", "v", @[], (IMP)DY1201LikeAudienceLayout, &DY1201LikeOriginalAudienceLayout);
     DY1201LikeReady = DY1201LikeOriginalGesture && DY1201LikeOriginalPost &&
         ((DY1201LikeOriginalCount[0] && DY1201LikeOriginalClick[0] && DY1201LikeOriginalReaction[0]) ||
          (DY1201LikeOriginalCount[1] && DY1201LikeOriginalClick[1] && DY1201LikeOriginalReaction[1]));
