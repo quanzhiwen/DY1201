@@ -390,7 +390,15 @@ static void DY1201LikeAudienceLayout(id host, SEL cmd) {
 static void DY1201LikeInstall(NSString *name, NSString *selector, const char *result, NSArray *arguments, IMP replacement, IMP *original) {
     if (*original) return;
     Class cls = NSClassFromString(name); SEL sel = NSSelectorFromString(selector);
-    BOOL installed = DY1201LikeSignature(cls, sel, result, arguments) && DY1201Hook(cls, sel, replacement, original);
+    if (!cls || !sel) { DY1201RecordHook([NSString stringWithFormat:@"直播点赞 / %@.%@", name, selector], NO); return; }
+    BOOL installed = NO;
+    if (DY1201LikeSignature(cls, sel, result, arguments)) {
+        installed = DY1201Hook(cls, sel, replacement, original);
+    } else {
+        // 签名不匹配时退回通用替换：保留方法存在性检查，避免版本差异导致静默失败。
+        Method method = class_getInstanceMethod(cls, sel);
+        if (method) installed = DY1201Hook(cls, sel, replacement, original);
+    }
     DY1201RecordHook([NSString stringWithFormat:@"直播点赞 / %@.%@", name, selector], installed);
 }
 void DY1201InstallLiveLikeHooks(void) {
@@ -422,6 +430,11 @@ void DY1201InstallLiveLikeHooks(void) {
          (DY1201LikeOriginalCount[1] && DY1201LikeOriginalClick[1] && DY1201LikeOriginalReaction[1]));
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 兜底：每 0.5 秒检测一次当前是否处于直播间，覆盖钩子安装失败的情况。
+        NSTimer *detector = [NSTimer timerWithTimeInterval:.5 repeats:YES block:^(__unused NSTimer *timer) {
+            DY1201LikeFallbackDetect();
+        }];
+        [NSRunLoop.mainRunLoop addTimer:detector forMode:NSRunLoopCommonModes];
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue
                        usingBlock:^(__unused NSNotification *note) { [DY1201LikeCoordinator.shared stop:nil]; }];
@@ -491,6 +504,22 @@ static CGFloat DY1201LikeFloatingSize = 56;
 }
 @end
 static DY1201LikeFloatingButton *DY1201LikeFloatingShared;
+// 兜底检测：钩子可能因版本差异安装失败，无法通过生命周期回调得知
+// 当前直播间控制器。这里定期检查顶层控制器是否是直播间，并回填 host。
+static void DY1201LikeFallbackDetect(void) {
+    UIViewController *top = DY1201TopController();
+    if (!top) return;
+    UIViewController *candidate = nil;
+    for (UIViewController *c = top; c; c = c.parentViewController)
+        if ([c isKindOfClass:NSClassFromString(@"IESLiveAudienceViewController")]) { candidate = c; break; }
+    if (candidate && DY1201LikeCurrentHost != candidate) {
+        DY1201LikeCurrentHost = candidate;
+        DY1201LikeFloatingUpdate();
+    } else if (candidate) {
+        DY1201LikeFloatingUpdate();
+    }
+}
+
 static void DY1201LikeFloatingUpdate(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DY1201LikeFloatingUpdate(); }); return; }
     UIViewController *host = DY1201LikeCurrentHost;
@@ -516,4 +545,6 @@ static void DY1201LikeFloatingUpdate(void) {
         CGFloat size = DY1201LikeFloatingSize;
         DY1201LikeFloatingShared.frame = CGRectMake(20, container.bounds.size.height - 180, size, size);
     }
+    // 保证按钮在最上层，避免被直播间后来添加的子视图遮挡。
+    [container bringSubviewToFront:DY1201LikeFloatingShared];
 }
