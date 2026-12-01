@@ -6,6 +6,7 @@
 // 观察原生手势，分别计数动作与上报。仅有动画
 // 回调不算一次提交，且直播间总数还包含其他观众。
 static NSString *const DY1201LikeChannel = @"liveLike";
+static void DY1201LikeFloatingUpdate(void);
 static char DY1201LikeReceiptKey;
 static SEL DY1201LikeCountSelector(void) { return NSSelectorFromString(@"diggClicked:touchPoint:gapTime:isCountDigg:"); }
 static const char *DY1201LikeType(const char *type) {
@@ -120,7 +121,7 @@ static DY1201LikeCapture *DY1201LikeCurrentCapture;
 @property(nonatomic, strong) NSTimer *timer;
 + (instancetype)shared;
 - (void)stop:(NSString *)message;
-- (void)start:(DY1201LikeCapture *)capture gesture:(UITapGestureRecognizer *)gesture;
+- (void)startWithContext:(DY1201LikeCapture *)context;
 - (void)tick;
 - (void)showProgress;
 - (void)received:(DY1201LikeReceipt *)receipt run:(DY1201LikeRun *)run success:(BOOL)success;
@@ -142,25 +143,29 @@ static DY1201LikeCapture *DY1201LikeCurrentCapture;
     BOOL hadRun = self.run != nil;
     self.run = nil; [self.timer invalidate]; self.timer = nil;
     DY1201DismissToast(DY1201LikeChannel);
+    DY1201LikeFloatingUpdate();
     if (hadRun && message.length) DY1201ShowToast(DY1201LikeChannel, message, NO, NO);
 }
-- (void)start:(DY1201LikeCapture *)capture gesture:(UITapGestureRecognizer *)gesture {
+- (void)startWithContext:(DY1201LikeCapture *)context {
     if (self.run) return;
-    if (!capture.accepted || !capture.store || !capture.fragment) {
-        DY1201ShowToast(DY1201LikeChannel, @"本次未能开始自动点赞，请稍后重试", NO, NO); return;
+    if (!DY1201LikeReady) {
+        DY1201ShowToast(DY1201LikeChannel, @"当前版本暂不支持直播自动点赞", NO, NO); return;
     }
-    UIViewController *host = DY1201LikeHost(gesture.view);
-    NSString *room = DY1201LikeContextRoom(capture.fragment, capture.store, host);
+    UIViewController *host = DY1201LikeCurrentHost;
+    if (!context || !context.accepted || !context.store || !context.fragment || !host) {
+        DY1201ShowToast(DY1201LikeChannel, @"请先手动点赞一次\n再通过悬浮按钮开始", NO, NO); return;
+    }
+    NSString *room = DY1201LikeContextRoom(context.fragment, context.store, host);
     NSString *account = DY1201CurrentAccountID() ?: @"";
-    if (!host || !room.length) {
+    if (!room.length) {
         DY1201ShowToast(DY1201LikeChannel, @"尚未取得当前直播间信息\n请重新进入直播后重试", NO, NO); return;
     }
-    if (!DY1201LikeCanCall(capture.store, DY1201LikeCountSelector(), "v", @[@"B", @"CGPoint", @"d", @"B"])) {
+    if (!DY1201LikeCanCall(context.store, DY1201LikeCountSelector(), "v", @[@"B", @"CGPoint", @"d", @"B"])) {
         DY1201ShowToast(DY1201LikeChannel, @"当前版本的点赞接口暂不可用", NO, NO); return;
     }
     DY1201LikeRun *run = [DY1201LikeRun new];
-    run.store = capture.store; run.fragment = capture.fragment; run.host = host;
-    run.surface = gesture.view; run.roomID = room; run.accountID = account; run.point = capture.point;
+    run.store = context.store; run.fragment = context.fragment; run.host = host;
+    run.surface = host.view; run.roomID = room; run.accountID = account; run.point = context.point;
     run->progress.target = DY1201LiveLikeTarget(DY1201Number(@"liveLike.target"));
     run->progress.interval = DY1201LiveLikeInterval(DY1201Number(@"liveLike.interval"));
     run->progress.pause = DY1201LiveLikePause(DY1201Number(@"liveLike.pause"));
@@ -222,47 +227,32 @@ static IMP DY1201LikeOriginalSetRoom[2];
 static IMP DY1201LikeOriginalAudienceDisappear, DY1201LikeOriginalAudienceResign, DY1201LikeOriginalAudienceLeave;
 static BOOL DY1201LikeReady;
 
-// 连续点击达到该次数才触发开始/停止；仅统计原生手势，插件自动点赞不计数。
-#define DY1201LikeTapThreshold 3
-#define DY1201LikeTapWindow 3.0
-static double DY1201LikeTapWindowStart;
-static unsigned DY1201LikeTapCount;
+// 悬浮按钮方案：不再依赖连点计数，改为记录最近一次手动点赞的上下文，
+// 由悬浮按钮触发开始/停止；仅统计原生手势，插件自动点赞不记录。
+static DY1201LikeCapture *DY1201LikeLastContext;
+static UIViewController *DY1201LikeCurrentHost;
 
 static void DY1201LikeGesture(id service, SEL cmd, id argument) {
-    if (!NSThread.isMainThread || !DY1201Bool(@"liveLike.enabled") || DY1201LikeCurrentCapture ||
+    if (!NSThread.isMainThread || DY1201LikeCurrentCapture ||
         ![argument isKindOfClass:UITapGestureRecognizer.class]) {
         ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); return;
     }
     UITapGestureRecognizer *gesture = argument;
-    if (gesture.numberOfTapsRequired != 2 || gesture.state != UIGestureRecognizerStateRecognized || !DY1201LikeHost(gesture.view)) {
+    if (gesture.numberOfTapsRequired != 2 || gesture.state != UIGestureRecognizerStateRecognized) {
         ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); return;
     }
-    if (!DY1201LikeReady) {
-        ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument);
-        DY1201ShowToast(DY1201LikeChannel, @"当前版本暂不支持直播自动点赞", NO, NO); return;
+    UIViewController *host = DY1201LikeHost(gesture.view);
+    if (DY1201LikeCurrentHost != host) { DY1201LikeCurrentHost = host; DY1201LikeFloatingUpdate(); }
+    if (!DY1201Bool(@"liveLike.enabled")) {
+        ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); return;
     }
-    double now = CACurrentMediaTime();
-    if (now - DY1201LikeTapWindowStart > DY1201LikeTapWindow) { DY1201LikeTapCount = 0; DY1201LikeTapWindowStart = now; }
-    DY1201LikeTapCount++;
-    DY1201LikeCoordinator *coordinator = DY1201LikeCoordinator.shared;
-    BOOL running = coordinator.run != nil;
-    if (DY1201LikeTapCount < DY1201LikeTapThreshold) {
-        DY1201LikeCapture *capture = [DY1201LikeCapture new], *previous = DY1201LikeCurrentCapture;
-        DY1201LikeCurrentCapture = capture;
-        @try { ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); }
-        @finally { DY1201LikeCurrentCapture = previous; }
-        DY1201ShowToast(DY1201LikeChannel, [NSString stringWithFormat:@"再连点 %u 次%@自动点赞",
-            DY1201LikeTapThreshold - DY1201LikeTapCount, running ? @"停止" : @"开始"], NO, NO);
-        return;
-    }
-    DY1201LikeTapCount = 0; DY1201LikeTapWindowStart = 0;
-    BOOL stopping = running;
-    if (stopping) [coordinator stop:@"已停止自动点赞"];
     DY1201LikeCapture *capture = [DY1201LikeCapture new], *previous = DY1201LikeCurrentCapture;
     DY1201LikeCurrentCapture = capture;
     @try { ((void (*)(id, SEL, id))DY1201LikeOriginalGesture)(service, cmd, argument); }
-    @finally { DY1201LikeCurrentCapture = previous; }
-    if (!stopping) [coordinator start:capture gesture:gesture];
+    @finally {
+        DY1201LikeCurrentCapture = previous;
+        if (capture.accepted) DY1201LikeLastContext = capture;
+    }
 }
 static void DY1201LikeCountCall(id store, SEL cmd, BOOL start, CGPoint point, double gap, BOOL count, IMP original, BOOL shortForm) {
     DY1201LikeCapture *capture = NSThread.isMainThread ? DY1201LikeCurrentCapture : nil;
@@ -360,7 +350,9 @@ static id DY1201LikePost(id api, SEL cmd, id request) {
     return ((id (*)(id, SEL, id))DY1201LikeOriginalPost)(api, cmd, request);
 }
 static void DY1201LikeAudienceLeaving(id host) {
-    if (NSThread.isMainThread && DY1201LikeCoordinator.shared.run.host == host) [DY1201LikeCoordinator.shared stop:nil];
+    if (!NSThread.isMainThread) return;
+    if (DY1201LikeCurrentHost == host) { DY1201LikeCurrentHost = nil; DY1201LikeLastContext = nil; DY1201LikeFloatingUpdate(); }
+    if (DY1201LikeCoordinator.shared.run.host == host) [DY1201LikeCoordinator.shared stop:nil];
 }
 static void DY1201LikeAudienceDisappear(id host, SEL cmd, BOOL animated) {
     DY1201LikeAudienceLeaving(host);
@@ -412,6 +404,93 @@ void DY1201InstallLiveLikeHooks(void) {
         [center addObserverForName:DY1201PreferencesChangedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             NSString *key = note.userInfo[@"key"];
             if (!key.length || [key hasPrefix:@"liveLike."]) [DY1201LikeCoordinator.shared stop:nil];
+            if ([key isEqualToString:@"liveLike.enabled"]) DY1201LikeFloatingUpdate();
         }];
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
+                       usingBlock:^(__unused NSNotification *note) { DY1201LikeFloatingUpdate(); }];
     });
+    DY1201LikeFloatingUpdate();
+}
+
+#pragma mark - 悬浮按钮
+
+// 直播间内的可拖动悬浮按钮：点击开始/停止自动点赞，仅在直播页面
+// 且点赞开关开启时显示。依赖 Core 提供的 DY1201FloatingWindow。
+static CGFloat DY1201LikeFloatingSize = 56;
+@interface DY1201LikeFloatingButton : UIControl @end
+@implementation DY1201LikeFloatingButton {
+    CGPoint _pressPoint;
+    BOOL _dragging;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (self = [super initWithFrame:frame]) {
+        self.layer.cornerRadius = DY1201LikeFloatingSize / 2;
+        self.layer.masksToBounds = YES;
+        self.backgroundColor = [UIColor colorWithWhite:0 alpha:.55];
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *icon = [UILabel new];
+        icon.text = @"👍"; icon.font = [UIFont systemFontOfSize:24];
+        icon.translatesAutoresizingMaskIntoConstraints = NO;
+        icon.userInteractionEnabled = NO;
+        [self addSubview:icon];
+        [NSLayoutConstraint activateConstraints:@[
+            [icon.centerXAnchor.constraintEqualToAnchor:self.centerXAnchor],
+            [icon.centerYAnchor.constraintEqualToAnchor:self.centerYAnchor]]];
+        self.accessibilityLabel = @"直播自动点赞悬浮按钮";
+    }
+    return self;
+}
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    _pressPoint = [touch locationInView:self]; _dragging = NO; return YES;
+}
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    CGPoint point = [touch locationInView:self.superview];
+    CGRect frame = self.frame;
+    frame.origin.x = point.x - _pressPoint.x;
+    frame.origin.y = point.y - _pressPoint.y;
+    self.frame = frame;
+    _dragging = YES;
+    return YES;
+}
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    if (!_dragging) return;
+    CGFloat margin = 8, size = DY1201LikeFloatingSize;
+    UIView *superView = self.superview; if (!superView) return;
+    CGFloat x = MIN(MAX(self.frame.origin.x, margin), superView.bounds.size.width - size - margin);
+    CGFloat y = MIN(MAX(self.frame.origin.y, margin + 60), superView.bounds.size.height - size - margin);
+    [UIView animateWithDuration:.2 animations:^{ self.frame = CGRectMake(x, y, size, size); }];
+}
+- (void)sendActionToTarget {
+    DY1201LikeCoordinator *coordinator = DY1201LikeCoordinator.shared;
+    if (coordinator.run) { [coordinator stop:@"已停止自动点赞"]; return; }
+    [coordinator startWithContext:DY1201LikeLastContext];
+}
+@end
+static DY1201LikeFloatingButton *DY1201LikeFloatingShared;
+static void DY1201LikeFloatingUpdate(void) {
+    if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ DY1201LikeFloatingUpdate(); }); return; }
+    UIViewController *host = DY1201LikeCurrentHost;
+    // 满足显示条件：开关开启且处于直播页面即可显示
+    BOOL enabled = DY1201Bool(@"liveLike.enabled");
+    BOOL running = DY1201LikeCoordinator.shared.run != nil;
+    BOOL shouldShow = enabled && host;
+    UIWindow *window = DY1201ActiveWindow();
+    if (!window) { shouldShow = NO; }
+    if (!shouldShow) {
+        [DY1201LikeFloatingShared removeFromSuperview];
+        DY1201LikeFloatingShared = nil;
+        return;
+    }
+    if (!DY1201LikeFloatingShared) {
+        DY1201LikeFloatingShared = [DY1201LikeFloatingButton new];
+        [DY1201LikeFloatingShared addTarget:DY1201LikeFloatingShared action:@selector(sendActionToTarget)
+                           forControlEvents:UIControlEventTouchUpInside];
+    }
+    UIView *container = window;
+    if (DY1201LikeFloatingShared.superview != container) {
+        [DY1201LikeFloatingShared removeFromSuperview];
+        [container addSubview:DY1201LikeFloatingShared];
+        CGFloat size = DY1201LikeFloatingSize;
+        DY1201LikeFloatingShared.frame = CGRectMake(20, container.bounds.size.height - 180, size, size);
+    }
 }
