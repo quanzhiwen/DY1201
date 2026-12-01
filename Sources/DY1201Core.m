@@ -4,7 +4,7 @@
 #import "DY1201LiveLikePolicy.h"
 #import <math.h>
 
-NSString *const DY1201Version = @"1.0-3";
+NSString *const DY1201Version = @"1.2.3";
 #ifndef DY1201_BUILD_TIME
 #define DY1201_BUILD_TIME "未记录"
 #endif
